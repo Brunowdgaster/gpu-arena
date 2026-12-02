@@ -83,6 +83,25 @@ sobre o limite do contrato.
 O medido é **2,53e-12** com um milhão de valores — **sete ordens** abaixo da
 tolerância. Se um dia chegar perto de `1e-5`, o kernel ou o POCL mudaram.
 
+### E o número muda com o processador, o que valida a tolerância
+
+O CI roda no runner do GitHub, que tem outra CPU:
+
+| CPU | o que o POCL escolhe | erro relativo |
+|---|---|---|
+| Intel i5-8250U (esta máquina) | `cpu-haswell` | **2,53e-12** |
+| AMD EPYC 9V74 (runner) | `cpu-skylake-avx512` | **3,04e-11** |
+
+**Doze vezes de diferença** — e as duas seis ordens abaixo da tolerância.
+
+O POCL compila o kernel para o conjunto de instruções do processador que
+encontra, e `sin` arredonda diferente em caminhos vetorizados diferentes. Isso
+é exatamente o que a tolerância existe para absorver, e é por isso que ela é
+**derivada do contrato** (4 ulp) e não ajustada ao que esta máquina produz.
+
+> Uma comparação byte a byte aqui falharia no primeiro CI — e falharia por um
+> motivo correto, que pareceria um defeito.
+
 ### E nenhum número de tempo sai deste projeto
 
 Medir desempenho de um kernel de GPU rodando em CPU mediria o POCL. A tabela de
