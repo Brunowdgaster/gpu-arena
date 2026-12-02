@@ -1,0 +1,15 @@
+# Fim de linha LF em tudo, porque o repositório é editado no Windows e
+# executado no Linux: um `verifica.sh` com CRLF falha no runner com
+# `bad interpreter: /usr/bin/env bash^M: no such file or directory` — uma
+# mensagem que fala de intérprete e não menciona fim de linha.
+#
+# E aqui há uma razão a mais que nos outros projetos: este compara **bytecode
+# EVM** entre dois compiladores. O `solc` e o `vyper` leem os fontes como
+# texto, e um `\r` a mais num arquivo altera o hash do fonte — o que mudaria
+# os metadados embutidos no bytecode pelo Solidity sem mudar uma linha de
+# lógica.
+* text=auto eol=lf
+
+# Os fontes de contrato, explicitamente: nunca binário, sempre LF.
+*.sol text eol=lf
+*.vy  text eol=lf

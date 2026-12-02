@@ -1,0 +1,68 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  kernel:
+    name: kernel (OpenCL executado, GLSL+HLSL compilados)
+    runs-on: ubuntu-latest
+    # O orçamento, declarado. Medido nesta máquina: a suíte completa com 1
+    # milhão de valores leva ~20 s. Dez minutos dão trinta vezes de folga, e um
+    # estouro aparece como timeout NOMEADO em vez de uma mensagem genérica.
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: POCL, glslang e SPIRV-Tools
+        # `pocl-opencl-icd` é o que faz OpenCL rodar **sem GPU**: ele registra
+        # um dispositivo de CPU no ICD loader. Sem ele, `clGetDeviceIDs`
+        # devolveria `CL_DEVICE_NOT_FOUND` — um erro que parece de
+        # configuração e é de hardware ausente.
+        #
+        # `glslang-tools` traz o `glslangValidator`, que compila **GLSL e
+        # HLSL** para SPIR-V. É essa dupla capacidade que torna a comparação
+        # deste projeto possível sem driver Vulkan nenhum.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            pocl-opencl-icd opencl-headers ocl-icd-opencl-dev clinfo \
+            glslang-tools spirv-tools
+          echo '--- o que o OpenCL vê no runner ---'
+          clinfo --list
+
+      - name: a suite, em modo exigente
+        # P06_EXIGE=1 transforma "pulado" em FALHA. No CI, uma ferramenta
+        # ausente é defeito do ambiente e não um resultado — sem isso a suíte
+        # passaria verde tendo verificado nada.
+        env:
+          P06_EXIGE: '1'
+        run: ./verifica.sh
+
+      - name: o dado gerado esta em dia
+        # O `dados/x.bin` é committado (4 MB) por reprodutibilidade. Este passo
+        # verifica que o gerador ainda produz exatamente ele.
+        #
+        # Separado da suíte de propósito: se a semente ou o intervalo mudarem e
+        # o `.bin` não for regerado, TODAS as comparações passariam a rodar
+        # contra um conjunto diferente do documentado — e o README citaria
+        # somas que o código não produz mais.
+        run: |
+          python3 dados/gera.py --saida /tmp/x_novo.bin >/dev/null
+          cmp dados/x.bin /tmp/x_novo.bin \
+            || { echo 'dados/x.bin nao corresponde ao gerador: regenere'; exit 1; }
+          echo 'o .bin committado corresponde ao gerador'
+
+      - name: o SPIR-V desmontado, no log
+        # A desmontagem vai para o log porque é o artefato que o README cita.
+        # Ter os dois lado a lado permite a quem lê o CI conferir a afirmação
+        # "a sequência aritmética é idêntica" sem rodar nada.
+        run: |
+          echo '--- GLSL ---'
+          spirv-dis build/glsl.spv | grep -E 'OpExtInst|OpFMul|OpFAdd'
+          echo '--- HLSL ---'
+          spirv-dis build/hlsl.spv | grep -E 'OpExtInst|OpFMul|OpFAdd'

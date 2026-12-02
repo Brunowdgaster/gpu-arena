@@ -1,0 +1,86 @@
+#version 450
+
+// kernel.comp — o kernel do `KERNEL.md` em GLSL, como compute shader.
+//
+//     glslangValidator -V --target-env vulkan1.0 -o build/glsl.spv glsl/kernel.comp
+//     spirv-val build/glsl.spv
+//     spirv-dis build/glsl.spv
+//
+// ## Este arquivo NÃO executa nesta máquina, e isso está declarado
+//
+// Rodar um compute shader exige um driver Vulkan com dispositivo. Esta máquina
+// tem o `glslangValidator` (que compila) e não tem driver — então o nível de
+// verificação aqui é **compilado**, nunca **executado**.
+//
+// O que isso permite verificar é mais do que parece:
+//
+//   1. que o shader compila para SPIR-V válido (`spirv-val`);
+//   2. que o SPIR-V é **equivalente** ao gerado pelo HLSL a partir do mesmo
+//      kernel — comparação de código, não de números.
+//
+// É a mesma ideia do `p01-metal-vm` (dez implementações, um bytecode), aplicada
+// a shaders. O que NÃO se pode afirmar daqui é resultado numérico, e nenhuma
+// linha deste projeto afirma.
+//
+// ## Por que `local_size_x = 64`
+//
+// O mesmo valor do host OpenCL, de propósito: 64 é um múltiplo tanto do
+// *wavefront* de 64 da AMD quanto do *warp* de 32 da NVIDIA, e é o tamanho que
+// um shader real usaria.
+//
+// Aqui ele não muda resultado nenhum (nada executa), mas mantém os dois
+// arquivos comparáveis — e um valor diferente apareceria no SPIR-V como
+// `OpExecutionMode LocalSize`, fazendo a comparação com o HLSL falhar por um
+// motivo que não é o kernel.
+layout(local_size_x = 64) in;
+
+// Os dois buffers, com `std430`.
+//
+// `std430` e não `std140`: o segundo alinha arrays em múltiplos de 16 bytes,
+// o que para um array de `float` significaria **quatro vezes** mais memória e
+// um passo de 16 bytes entre elementos consecutivos. O `std430` empacota
+// `float` com passo de 4 bytes, que é o que o `.bin` do projeto tem.
+//
+// Usar `std140` aqui compilaria sem aviso e leria os valores errados — cada
+// quarto float, com três lixos entre eles.
+layout(std430, binding = 0) readonly buffer Entrada {
+    float x[];
+};
+
+layout(std430, binding = 1) writeonly buffer Saida {
+    float t[];
+};
+
+// `n` por uniforme e não por `x.length()`.
+//
+// `x.length()` funciona em GLSL para um array sem tamanho declarado, e devolve
+// o tamanho do buffer ligado. Mas HLSL não tem equivalente direto, e usar
+// caminhos diferentes nas duas linguagens faria o SPIR-V divergir por uma
+// razão que não é o cálculo.
+layout(push_constant) uniform Params {
+    uint n;
+} params;
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+
+    // O guarda, pelo mesmo motivo do kernel OpenCL: o número de invocações é
+    // arredondado para um múltiplo do `local_size`, e as sobras leriam fora do
+    // buffer.
+    if (i >= params.n) {
+        return;
+    }
+
+    const float xi = x[i];
+
+    // A ORDEM é `sin*cos + x*x`, igual à referência em C, ao OpenCL e ao HLSL.
+    //
+    // E uma diferença de contrato que vale registrar: **o GLSL não especifica
+    // precisão para `sin`.** O OpenCL garante ≤ 4 ulp; a especificação do
+    // GLSL diz apenas que o resultado é "o seno de x", sem limite de erro.
+    //
+    // Então dois drivers podem dar resultados diferentes para este mesmo
+    // shader, legalmente — e é por isso que este arquivo é verificado por
+    // COMPILAÇÃO e não por valor numérico.
+    t[i] = sin(xi) * cos(xi) + xi * xi;
+}

@@ -1,0 +1,4 @@
+build/
+dados/x_pequeno.bin
+__pycache__/
+*.py[cod]
