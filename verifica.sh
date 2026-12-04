@@ -13,8 +13,8 @@
 #   * **executado** — OpenCL, via POCL, na CPU. O resultado numérico é
 #     comparado com a referência em C, com tolerância derivada dos 4 ulp que o
 #     OpenCL garante para `sin`;
-#   * **compilado** — GLSL e HLSL, compilados para SPIR-V e comparados entre
-#     si. É comparação de CÓDIGO, não de número;
+#   * **compilado** — GLSL, HLSL e WGSL, compilados para SPIR-V e comparados
+#     entre si. É comparação de CÓDIGO, não de número;
 #   * **bloqueado** — CUDA, Triton e Metal. Declaradas no `KERNEL.md`, e não
 #     verificadas aqui porque exigem hardware que esta máquina não tem.
 #
@@ -22,6 +22,12 @@
 # rodando em CPU mediria o POCL.
 set -uo pipefail
 cd "$(dirname "$0")"
+
+# O `naga` vem de `cargo install naga-cli` e fica em ~/.cargo/bin, que NÃO
+# está no PATH de um bash não-interativo. Sem esta linha a suíte pularia o
+# WGSL numa máquina onde ele está instalado — e um "pulado" por motivo errado
+# é pior que uma falha, porque parece uma decisão.
+PATH="$HOME/.cargo/bin:$PATH"
 
 OK=0
 FALHOU=0
@@ -166,13 +172,27 @@ PY
 fi
 
 # ---------------------------------------------------------------------------
-secao 'nível COMPILADO — GLSL e HLSL para o mesmo SPIR-V'
+secao 'nível COMPILADO — GLSL, HLSL e WGSL para o mesmo SPIR-V'
 
 if ! tem glslangValidator; then
     pula 'glslangValidator ausente (pacote glslang-tools)'
     pula 'a comparação de SPIR-V'
 else
     erro=0
+
+    # Os três arquivos TÊM de existir, e isto é um teste e não formalidade.
+    #
+    # O `KERNEL.md` listou "GLSL, HLSL, WGSL" no nível *compilado* desde o
+    # primeiro commit do projeto (d171db9) -- e o diretório `wgsl/` não
+    # existia. A promessa viveu meses sem nada que a conferisse.
+    #
+    # Agora confere: se um kernel sumir, a suíte falha dizendo qual.
+    for fonte in glsl/kernel.comp hlsl/kernel.hlsl wgsl/kernel.wgsl; do
+        if [ ! -s "$fonte" ]; then
+            falha "$fonte não existe — o KERNEL.md promete os três"
+            erro=1
+        fi
+    done
     if ! glslangValidator -V --target-env vulkan1.0 \
              -o build/glsl.spv glsl/kernel.comp >/dev/null 2>&1; then
         falha 'o GLSL não compilou para SPIR-V'
@@ -189,16 +209,40 @@ else
         erro=1
     fi
 
+    # O WGSL vai pelo `naga`, o compilador de referência do WebGPU -- o
+    # mesmo que o Firefox e o wgpu usam. O `glslangValidator` NÃO aceita
+    # WGSL, então esta é a única linguagem do diretório com ferramenta
+    # própria, e a única que não vem do apt.
+    tem_wgsl=0
+    if ! tem naga; then
+        pula 'naga ausente: cargo install naga-cli --locked'
+    elif ! naga wgsl/kernel.wgsl build/wgsl.spv >/dev/null 2>&1; then
+        falha 'o WGSL não compilou para SPIR-V'
+        erro=1
+    else
+        tem_wgsl=1
+    fi
+
+    # A lista de módulos, montada UMA vez e usada nos dois passos abaixo.
+    mods="build/glsl.spv build/hlsl.spv"
+    [ $tem_wgsl -eq 1 ] && mods="$mods build/wgsl.spv"
+    n_mods=$(printf '%s
+' $mods | wc -l)
+
     if [ $erro -eq 0 ]; then
-        passa "os dois compilam: GLSL $(stat -c%s build/glsl.spv) B, HLSL $(stat -c%s build/hlsl.spv) B"
+        tam=$(for m in $mods; do printf '%s %s B, ' "$(basename $m .spv)" "$(stat -c%s $m)"; done)
+        passa "os $n_mods compilam: ${tam%, }"
     fi
 
     if ! tem spirv-val; then
         pula 'spirv-val ausente (pacote spirv-tools)'
     elif [ $erro -eq 0 ]; then
-        if spirv-val build/glsl.spv >/dev/null 2>&1 \
-           && spirv-val build/hlsl.spv >/dev/null 2>&1; then
-            passa 'os dois módulos SPIR-V são válidos'
+        invalido=0
+        for m in $mods; do
+            spirv-val "$m" >/dev/null 2>&1 || invalido=1
+        done
+        if [ $invalido -eq 0 ]; then
+            passa "os $n_mods módulos SPIR-V são válidos"
         else
             falha 'algum módulo SPIR-V é inválido'
         fi
@@ -207,14 +251,14 @@ else
     if ! tem spirv-dis; then
         pula 'spirv-dis ausente: não posso comparar'
     elif [ $erro -eq 0 ]; then
-        saida=$(python3 python/compara_spirv.py build/glsl.spv build/hlsl.spv 2>&1)
+        saida=$(python3 python/compara_spirv.py $mods 2>&1)
         ret=$?
-        printf '%s\n' "$saida" | grep -E '^  (ok|FALHA)|^         (glsl|hlsl) ' \
+        printf '%s\n' "$saida" | grep -E '^  (ok|FALHA)|^         (glsl|hlsl|wgsl) ' \
             | sed 's/^/    /'
         if [ $ret -eq 0 ]; then
-            passa 'o cálculo é o mesmo nas duas linguagens'
+            passa "o cálculo é o mesmo nas $n_mods linguagens"
         else
-            falha 'o cálculo difere entre GLSL e HLSL'
+            falha 'o cálculo difere entre as linguagens'
             printf '%s\n' "$saida" | sed 's/^/        /' | tail -8
         fi
     fi

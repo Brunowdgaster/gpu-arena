@@ -32,14 +32,37 @@ plataforma garante uma precisão diferente:
 
 | plataforma | garantia para `sin` em `float` |
 |---|---|
-| OpenCL | **≤ 4 ulp**, especificado |
-| CUDA | 2 ulp, documentado |
+| OpenCL | **≤ 4 ulp**, especificado — relativo, sem limite de intervalo |
+| CUDA | 2 ulp, documentado — relativo, sem limite de intervalo |
 | GLSL / SPIR-V | **nenhuma** — a implementação é livre |
 | HLSL | **nenhuma** |
+| **WGSL** | erro **absoluto** ≤ 2⁻¹¹, **e só em [−π, π]** |
 
 São contratos diferentes para a mesma função, e isso decide o desenho do
 projeto: onde há garantia, compara-se **número**; onde não há, compara-se
 **código**.
+
+A linha do WGSL foi lida na especificação (seção 15.7.4.1, *Accuracy of
+Concrete Floating Point Expressions*) e não de memória, e ela é de uma
+**espécie diferente** das outras duas que existem:
+
+- **absoluta, não relativa.** ULP acompanha a magnitude do resultado; 2⁻¹¹
+  não. Perto de `sin(x) ≈ 0`, 4 ulp valem algo como 1e-45 e 2⁻¹¹ vale
+  **0,000488** — ali a garantia do WGSL é ordens de grandeza mais frouxa;
+- **com intervalo, e fora dele não é "pior": é indefinida.** A especificação:
+  *"the accuracy is undefined for input values outside that range"*.
+
+O segundo ponto é verificável contra os dados deste projeto, e foi medido: o
+`dados/gera.py` gera com `rng.uniform(-math.pi, math.pi)`, e uma varredura de
+`dados/x.bin` deu **0 de 1.000.000** fora de [−π, π]. O bound do WGSL cobre
+100% das entradas aqui — **por coincidência**, porque os dados foram
+escolhidos antes de o WGSL entrar. Com uma faixa mais larga a conclusão se
+inverteria.
+
+> E um detalhe que contraria a expectativa: o WGSL é o **único dos cinco** que
+> especifica as operações básicas. `x + y` e `x * y` são *"Correctly
+> rounded"*; `x / y` não é (*"2.5 ULP"*). Este kernel só usa `*` e `+` fora
+> das transcendentais.
 
 ## Nível EXECUTADO: OpenCL na CPU
 
@@ -109,14 +132,18 @@ tempo não existe, e não existe por decisão — a mesma que o
 [`p04-webstack`](https://github.com/Brunowdgaster/webstack) tomou sobre tamanho
 de bundle e o [`p11-chain`](https://github.com/Brunowdgaster/chain) sobre gás.
 
-## Nível COMPILADO: GLSL e HLSL para o mesmo SPIR-V
+## Nível COMPILADO: GLSL, HLSL e WGSL para o mesmo SPIR-V
 
 Rodar um compute shader exige driver Vulkan com dispositivo, que esta máquina
 não tem. Mas o `glslangValidator` aceita **as duas** linguagens como entrada e
 emite SPIR-V — o que permite uma verificação que não precisa de GPU:
 
-> O mesmo kernel, em GLSL e em HLSL, compilado para SPIR-V — e o SPIR-V
+> O mesmo kernel, em GLSL, HLSL e WGSL, compilado para SPIR-V — e o SPIR-V
 > comparado.
+
+As duas primeiras vão pelo `glslangValidator`; a terceira vai pelo **`naga`**,
+o compilador de referência do WebGPU (o mesmo que o Firefox e o `wgpu` usam),
+porque o `glslangValidator` não aceita WGSL.
 
 É a ideia do [`p01-metal-vm`](https://github.com/Brunowdgaster/metal-vm) (dez
 implementações, um bytecode) aplicada a shaders.
@@ -129,24 +156,47 @@ compilador escolhe. Medido: o GLSL terminou com `Bound: 59` e o HLSL com
 
 | nível | critério | resultado |
 |---|---|---|
-| conjunto de instruções estendidas | tem de ser o mesmo | ✅ os dois importam `GLSL.std.450` |
+| conjunto de instruções estendidas | tem de ser o mesmo | ✅ os **três** importam `GLSL.std.450` |
 | **sequência aritmética** | tem de ser **idêntica** | ✅ `Sin → Cos → FMul → FMul → FAdd` |
 | movimento de dados | **medido, não exigido** | ⚠️ difere |
 
 O primeiro nível importa porque, se um usasse `GLSL.std.450 Sin` e o outro uma
 aproximação própria, o cálculo seria outro — e a sequência poderia coincidir.
 
+Essa era a dúvida real ao trazer o WGSL: o `naga` é um compilador
+independente, de outro projeto, e nada o obrigava a usar o mesmo conjunto
+estendido. Uma sonda foi feita antes de escrever a comparação, e ele usa:
+`%41 = OpExtInst %float %1 Sin %40`, com `%1 = OpExtInstImport "GLSL.std.450"`.
+
 ### O movimento de dados difere, e isso não é defeito
 
 ```
-                  Load  Store  AccessChain
-   glsl             10      3            4
-   hlsl              3      1            3
+                  Load  Store  AccessChain    bytes
+   glsl             10      3            4     1584
+   hlsl              3      1            3     1304
+   wgsl              3      1            6     1180
 ```
 
-O GLSL recarrega `xi` a cada uso; o HLSL propaga o valor. **Os dois front-ends
+O GLSL recarrega `xi` a cada uso; o HLSL propaga o valor. **Os três front-ends
 emitem o mesmo cálculo com quantidades diferentes de carregamento**, e exigir
-igualdade aqui reprovaria dois módulos corretos.
+igualdade aqui reprovaria três módulos corretos.
+
+#### A previsão sobre o WGSL, e a metade dela que errou
+
+O comentário em `wgsl/kernel.wgsl` previu, **antes da medição**, que o WGSL se
+pareceria com o HLSL — porque os dois passam o `n` por uniform buffer, e só o
+GLSL usa `push_constant`.
+
+**Acertou em Load e Store:** 3 e 1, idênticos ao HLSL, contra 10 e 3 do GLSL.
+
+**Errou em AccessChain:** o WGSL emite **6**, o dobro do HLSL e mais que o
+GLSL — e ainda assim produz o **menor módulo dos três**, 1180 bytes.
+
+Mais instruções de endereçamento com menos bytes no total não é contradição:
+`OpAccessChain` é barato, e o que o `naga` economiza está em decoração, tipos
+intermediários e nomes de depuração que ele não emite. Mas a previsão não
+cobria isso, e está registrada no arquivo como previsão parcialmente errada —
+porque **uma previsão que só se escreve depois de medir não é previsão**.
 
 Por isso esse nível é medido e não verificado — e por isso nenhum dos dois é
 compilado com `-O`: o otimizador normalizaria justamente essa diferença, e a
@@ -202,13 +252,31 @@ leria cada quarto valor, com três lixos entre eles, e não haveria erro nenhum.
 | **OpenCL** | executado (POCL, CPU) | ✅ feito |
 | **GLSL** | compilado (SPIR-V) | ✅ feito |
 | **HLSL** | compilado (SPIR-V) | ✅ feito |
-| **WGSL** | compilado — via `naga`, que é um crate Rust | a fazer |
+| **WGSL** | compilado (SPIR-V), via `naga` | ✅ feito |
 | **CUDA** | compilado-não-executado, via `nvcc` | bloqueado por hardware |
 | **Triton** | nenhum sem GPU | bloqueado por hardware |
 | **Metal** | nenhum sem macOS | bloqueado por hardware |
 
-O WGSL é o único que falta e **não** depende de hardware: o `naga` compila WGSL
-para SPIR-V, e aí ele entra na mesma comparação de três níveis que GLSL e HLSL.
+O que resta é **só** o que depende de hardware: CUDA e Triton exigem GPU
+NVIDIA, Metal exige macOS. Nenhum é "a fazer" — são bloqueados, e estão
+listados para que a ausência seja declarada e não descoberta por quem conta
+as pastas.
+
+### A dívida que o WGSL quitou
+
+Esta linha dizia **"a fazer"**, e era a parte honesta. A desonesta estava no
+`KERNEL.md`, que desde o **primeiro commit do projeto** (`d171db9`) listava
+"GLSL, HLSL, WGSL" no nível *compilado* — enquanto o diretório `wgsl/` não
+existia.
+
+Dois documentos do mesmo repositório, um dizendo *a fazer* e o outro dizendo
+*feito*, por meses. É o defeito que este portfólio persegue em toda parte: um
+rótulo que nada verifica apodrece — e este nasceu podre, porque descrevia uma
+intenção como se fosse um estado.
+
+A suíte agora **falha** se qualquer um dos três kernels sumir, com o nome do
+arquivo que falta. Verificado por mutação: removendo `wgsl/kernel.wgsl`, ela
+sai com `4 passaram, 2 falharam`.
 
 ## Licença
 

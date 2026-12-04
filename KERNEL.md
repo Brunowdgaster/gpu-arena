@@ -22,10 +22,47 @@ transcendentais acrescentam a pergunta que importa num projeto de GPU:
 > `sin` em GPU **não é** `sin` em CPU. Cada plataforma tem uma precisão
 > garantida diferente, e nenhuma delas é "correta a 0,5 ulp".
 
-O OpenCL especifica ≤ 4 ulp para `sin` em precisão simples. GLSL/SPIR-V não
-especifica nada para `sin` — a implementação é livre. CUDA documenta 2 ulp para
-`sinf`. **São três contratos diferentes para a mesma função**, e isso é o
-conteúdo do projeto, não um detalhe.
+**São quatro contratos diferentes para a mesma função**, e isso é o conteúdo
+do projeto, não um detalhe:
+
+| API | contrato para `sin` em f32 | espécie |
+|---|---|---|
+| **OpenCL** | ≤ 4 ulp | relativo, sem limite de intervalo |
+| **CUDA** | 2 ulp (`sinf`) | relativo, sem limite de intervalo |
+| **GLSL / HLSL** | **nenhum** — a especificação diz só "o seno de x" | — |
+| **WGSL** | erro **absoluto** ≤ 2⁻¹¹, **e só em [−π, π]** | absoluto, com intervalo |
+
+A linha do WGSL foi lida na especificação, não de memória — seção 15.7.4.1,
+*Accuracy of Concrete Floating Point Expressions*, que diz ao pé da letra:
+
+> `sin(x)` — "Absolute error at most 2⁻¹¹ when `x` is in the interval [−π, π]"
+
+E ela é de uma **espécie diferente** das outras duas que existem, por dois
+motivos que mudam o que a garantia vale:
+
+1. **É absoluto, não relativo.** ULP é proporcional à magnitude do resultado;
+   2⁻¹¹ não é. Perto de `sin(x) ≈ 0`, 4 ulp valem algo como 1e-45 e 2⁻¹¹ vale
+   **0,000488** — a garantia do WGSL ali é ordens de grandeza mais frouxa.
+
+2. **Tem intervalo, e fora dele não é "pior": é indefinida.** A mesma seção:
+   *"When the accuracy for an operation is specified over an input range, the
+   accuracy is undefined for input values outside that range."*
+
+O segundo ponto é verificável contra os dados **deste** projeto, e foi
+medido: o `dados/gera.py` gera com `rng.uniform(-math.pi, math.pi)`, e uma
+varredura de `dados/x.bin` deu **0 de 1.000.000** fora de [−π, π]. O bound do
+WGSL cobre 100% das entradas aqui.
+
+Isso é **coincidência**, e dizer o contrário seria fraude: os dados foram
+escolhidos antes de o WGSL entrar no projeto. Com uma faixa mais larga a
+conclusão se inverteria — a garantia do OpenCL continuaria valendo em todo
+lugar, e a do WGSL deixaria de existir para a maior parte das entradas.
+
+> E há um bônus que vale registrar porque contraria a expectativa: o WGSL é o
+> **único dos quatro** que especifica as operações básicas. `x + y` e `x * y`
+> são *"Correctly rounded"*. (`x / y` não é: *"2.5 ULP"*.) Este kernel usa só
+> `*` e `+` fora das transcendentais, então em WGSL o resto da conta tem
+> garantia exata de arredondamento — que GLSL e HLSL não dão.
 
 ### E por que a soma é em `double`
 
@@ -56,13 +93,24 @@ O que ele **não** dá é desempenho. Nenhum número de tempo sai deste projeto,
 a razão está escrita no README: medir tempo de um kernel de GPU rodando em CPU
 mediria o POCL.
 
-### Compilado: GLSL e HLSL para o mesmo SPIR-V
+### Compilado: GLSL, HLSL e WGSL para o mesmo SPIR-V
 
-O `glslangValidator` aceita **as duas** linguagens como entrada e emite SPIR-V.
-Isso permite uma comparação que não precisa de GPU nenhuma:
+O `glslangValidator` aceita **GLSL e HLSL** como entrada e emite SPIR-V; o
+`naga` faz o mesmo para **WGSL**. Isso permite uma comparação que não precisa
+de GPU nenhuma:
 
-> O mesmo kernel, escrito em GLSL e em HLSL, compilado para SPIR-V — e o
+> O mesmo kernel, escrito em três linguagens, compilado para SPIR-V — e o
 > SPIR-V **comparado instrução a instrução**.
+
+> **Esta linha prometia WGSL desde o primeiro commit do projeto (`d171db9`), e
+> não havia arquivo nenhum.** A tabela de níveis logo acima listava
+> "GLSL, HLSL, WGSL" em *compilado* enquanto o diretório `wgsl/` não existia.
+>
+> É o defeito que este portfólio persegue em toda parte: **um rótulo que nada
+> verifica apodrece** — e aqui ele nasceu podre, porque descrevia uma intenção
+> como se fosse um estado. A dívida foi quitada em 2026-12-03, e o
+> `verifica.sh` agora **falha** se o `wgsl/kernel.wgsl` sumir, para que a
+> promessa e o arquivo não voltem a se separar.
 
 É a mesma ideia do `p01-metal-vm` (dez implementações, um bytecode) e do
 `p02-forge-lang` (sete linguagens, uma saída byte a byte), aplicada a shaders.

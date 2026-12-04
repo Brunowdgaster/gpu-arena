@@ -91,31 +91,41 @@ def conjuntos_estendidos(txt: str) -> set[str]:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("a", help="o primeiro .spv (por convenção, o GLSL)")
-    ap.add_argument("b", help="o segundo .spv (por convenção, o HLSL)")
+    ap.add_argument("modulos", nargs="+", metavar="MODULO.spv",
+                    help="dois ou mais .spv; o PRIMEIRO e a referencia "
+                         "(por convencao, o GLSL)")
     args = ap.parse_args(argv)
 
-    ca, cb = Path(args.a), Path(args.b)
-    for c in (ca, cb):
+    if len(args.modulos) < 2:
+        print("preciso de pelo menos dois modulos para comparar",
+              file=sys.stderr)
+        return 2
+
+    caminhos = [Path(m) for m in args.modulos]
+    for c in caminhos:
         if not c.exists():
             print(f"falta {c}: rode bash verifica.sh para gerar", file=sys.stderr)
             return 1
 
-    ta, tb = desmonta(ca), desmonta(cb)
+    textos = [desmonta(c) for c in caminhos]
+    ca, ta = caminhos[0], textos[0]
     falhas = 0
 
     print()
-    print(f"SPIR-V: {ca.name} ({ca.stat().st_size} B) "
-          f"contra {cb.name} ({cb.stat().st_size} B)")
+    print("SPIR-V: " + "  contra  ".join(
+        f"{c.name} ({c.stat().st_size} B)" for c in caminhos))
     print()
 
     # ------------------------------------------------- 1. conjunto estendido
-    ea, eb = conjuntos_estendidos(ta), conjuntos_estendidos(tb)
-    if ea == eb and "GLSL.std.450" in ea:
-        print(f"  ok     os dois importam {', '.join(sorted(ea))}")
-        print("         — então `Sin` e `Cos` são a MESMA função nos dois")
-    elif ea != eb:
-        print(f"  FALHA  conjuntos diferentes: {sorted(ea)} contra {sorted(eb)}")
+    conjuntos = [conjuntos_estendidos(t) for t in textos]
+    ea = conjuntos[0]
+    if all(c == ea for c in conjuntos) and "GLSL.std.450" in ea:
+        print(f"  ok     os {len(caminhos)} importam {', '.join(sorted(ea))}")
+        print("         — então `Sin` e `Cos` são a MESMA função em todos")
+    elif not all(c == ea for c in conjuntos):
+        print("  FALHA  conjuntos de instruções estendidas diferentes:")
+        for c, ce in zip(caminhos, conjuntos):
+            print(f"         {c.stem:<14} {sorted(ce)}")
         print("         se um usa uma aproximação própria, o cálculo é outro")
         falhas += 1
     else:
@@ -123,14 +133,15 @@ def main(argv: list[str]) -> int:
         falhas += 1
 
     # ------------------------------------------------ 2. sequência de cálculo
-    sa, sb = sequencia_aritmetica(ta), sequencia_aritmetica(tb)
-    if sa == sb:
-        print(f"  ok     a sequência aritmética é IDÊNTICA: "
-              f"{' → '.join(sa)}")
+    sequencias = [sequencia_aritmetica(t) for t in textos]
+    sa = sequencias[0]
+    if all(x == sa for x in sequencias):
+        print(f"  ok     a sequência aritmética é IDÊNTICA nos "
+              f"{len(caminhos)}: {' → '.join(sa)}")
     else:
         print("  FALHA  a sequência aritmética difere:")
-        print(f"         {ca.stem}: {' → '.join(sa)}")
-        print(f"         {cb.stem}: {' → '.join(sb)}")
+        for c, seq in zip(caminhos, sequencias):
+            print(f"         {c.stem:<14} {' → '.join(seq)}")
         falhas += 1
 
     # As duas têm de conter Sin e Cos. Isto é separado da comparação acima de
@@ -140,7 +151,8 @@ def main(argv: list[str]) -> int:
     #
     # É a lição que este portfólio registrou: dois lados concordando não é
     # verificação quando os dois saem da mesma premissa.
-    for nome, seq in ((ca.stem, sa), (cb.stem, sb)):
+    for c, seq in zip(caminhos, sequencias):
+        nome = c.stem
         if "Sin" in seq and "Cos" in seq:
             continue
         print(f"  FALHA  {nome} não contém Sin e Cos: {seq}")
@@ -150,26 +162,26 @@ def main(argv: list[str]) -> int:
     # ------------------------------------------------- 3. movimento de dados
     #
     # MEDIDO, não exigido. Ver o cabeçalho.
-    ma, mb = conta_movimento(ta), conta_movimento(tb)
+    movimentos = [conta_movimento(t) for t in textos]
     print()
     print("  movimento de dados (medido, não exigido):")
     print(f"         {'':14} {'Load':>6} {'Store':>6} {'AccessChain':>12}")
-    for nome, m in ((ca.stem, ma), (cb.stem, mb)):
-        print(f"         {nome:<14} {m['Load']:>6} {m['Store']:>6} "
+    for c, m in zip(caminhos, movimentos):
+        print(f"         {c.stem:<14} {m['Load']:>6} {m['Store']:>6} "
               f"{m['AccessChain']:>12}")
 
-    if ma != mb:
+    if any(m != movimentos[0] for m in movimentos[1:]):
         print()
-        print("         Os dois front-ends emitem o MESMO cálculo com")
+        print("         Os front-ends emitem o MESMO cálculo com")
         print("         quantidades diferentes de carregamento. Exigir")
-        print("         igualdade aqui reprovaria dois módulos corretos —")
+        print("         igualdade aqui reprovaria módulos corretos —")
         print("         por isso este nível é medido e não verificado.")
 
     print()
     if falhas:
         print(f"  {falhas} divergência(s) no que importa.")
     else:
-        print("  O cálculo é o mesmo nas duas linguagens.")
+        print(f"  O cálculo é o mesmo nas {len(caminhos)} linguagens.")
     print()
     return 1 if falhas else 0
 
