@@ -8,12 +8,13 @@ on:
 
 jobs:
   kernel:
-    name: kernel (OpenCL executado, GLSL+HLSL compilados)
+    name: kernel (OpenCL executado, GLSL+HLSL+WGSL compilados)
     runs-on: ubuntu-latest
     # O orçamento, declarado. Medido nesta máquina: a suíte completa com 1
-    # milhão de valores leva ~20 s. Dez minutos dão trinta vezes de folga, e um
-    # estouro aparece como timeout NOMEADO em vez de uma mensagem genérica.
-    timeout-minutes: 10
+    # milhão de valores leva ~20 s. O que domina o tempo do job não é ela, e
+    # sim o `cargo install naga-cli`, que compila o naga da fonte -- por isso
+    # o cache abaixo, e por isso 25 minutos e não 10.
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v5
@@ -34,6 +35,31 @@ jobs:
             glslang-tools spirv-tools
           echo '--- o que o OpenCL vê no runner ---'
           clinfo --list
+
+      # O `naga` NAO esta no apt. Ele vem de `cargo install`, que compila da
+      # fonte -- varios minutos a cada execucao, se nada for feito.
+      #
+      # O cache guarda o binario e a chave inclui a VERSAO pedida. Assim uma
+      # troca de versao invalida o cache em vez de servir o binario antigo em
+      # silencio, que seria o pior dos dois mundos: rapido e errado.
+      - name: cache do naga
+        id: cache-naga
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/naga
+          key: naga-cli-30.0.2-${{ runner.os }}
+
+      - name: naga (o compilador de referencia do WebGPU)
+        if: steps.cache-naga.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --locked --version 30.0.2
+
+      - name: a versao do naga, no log
+        # Falha ALTO se o binario nao executar -- inclusive quando veio do
+        # cache. Um cache que serve um arquivo corrompido falharia depois,
+        # dentro da suite, com uma mensagem que nao menciona cache.
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/naga" --version
 
       - name: a suite, em modo exigente
         # P06_EXIGE=1 transforma "pulado" em FALHA. No CI, uma ferramenta
@@ -66,3 +92,5 @@ jobs:
           spirv-dis build/glsl.spv | grep -E 'OpExtInst|OpFMul|OpFAdd'
           echo '--- HLSL ---'
           spirv-dis build/hlsl.spv | grep -E 'OpExtInst|OpFMul|OpFAdd'
+          echo '--- WGSL ---'
+          spirv-dis build/wgsl.spv | grep -E 'OpExtInst|OpFMul|OpFAdd'
