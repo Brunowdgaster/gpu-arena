@@ -30,9 +30,9 @@ jobs:
         # deste projeto possível sem driver Vulkan nenhum.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq \
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y -qq \
             pocl-opencl-icd opencl-headers ocl-icd-opencl-dev clinfo \
-            glslang-tools spirv-tools
+            glslang-tools spirv-tools < /dev/null
           echo '--- o que o OpenCL vê no runner ---'
           clinfo --list
 
