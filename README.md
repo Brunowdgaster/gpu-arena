@@ -1,5 +1,73 @@
 # gpu-arena — o mesmo kernel, executado onde dá e compilado onde não dá
 
+<!-- APRESENTACAO: gerado por p12-toolbelt/lua/apresenta.lua -->
+
+## Sobre este repositório
+
+Este é **um de catorze repositórios** de um portfólio cuja finalidade é demonstrar
+domínio do **maior número possível de linguagens de programação** — hoje
+**102 linguagens distintas**, e cada uma **verificada por execução**, não
+por aparecer numa lista.
+
+O que isso quer dizer, concretamente: nenhuma linguagem entra na contagem
+por ter um arquivo no repositório. Ela entra quando existe uma suíte que a
+**roda** e compara o resultado com uma referência independente — e quando
+essa suíte passa na integração contínua, numa máquina limpa. São
+**121 de 132** itens feitos no conjunto.
+
+O índice — o plano dos catorze projetos, o ambiente completo e a contagem
+auditável — está em
+**[poliglota](https://github.com/Brunowdgaster/poliglota)**.
+
+### As cinco linguagens deste projeto
+
+- **C**
+- **GLSL**
+- **HLSL**
+- **OpenCL**
+- **WGSL**
+
+O plano deste projeto previa **oito**, e **cinco** estão feitas. O que falta
+está nomeado no `ROADMAP.md` do índice, com o motivo — e o motivo nunca
+é *"depois eu vejo"*: é hardware que não existe aqui, conta paga, ou
+permissão que o ambiente nega.
+
+### As ferramentas usadas, e por quê
+
+O mesmo *kernel* de computação, executado onde dá — e este é o repositório
+que mais **declara o que não roda**. Sem GPU NVIDIA e sem máquina Apple,
+CUDA, Triton e Metal não executam, e isso está escrito, não escondido.
+
+O que roda, roda de verdade: `glslangValidator` e `spirv-tools` compilam e
+**validam** GLSL e HLSL para SPIR-V **sem placa de vídeo**, e `spirv-dis`
+desmonta o módulo para que afirmações sobre ele sejam `grep -c` em vez de
+promessa. OpenMP e C puro dão a base de comparação na CPU.
+
+Toda ferramenta instalada para este portfólio está registrada no
+**[AMBIENTE.md](https://github.com/Brunowdgaster/poliglota/blob/main/AMBIENTE.md)**
+do índice — com versão, tamanho em disco, **o comando que a desinstala**
+e o motivo de ela existir. **Nada foi pago**: a regra declarada do
+portfólio é usar apenas o que é gratuito e sem cadastro.
+
+### Como foi desenvolvido
+
+A honestidade aqui é o produto. Cada item traz um **nível declarado**:
+*executado*, *compilado e validado*, ou *não executável nesta máquina* — e o
+terceiro nunca é apresentado como os outros dois.
+
+Compilar sem executar parece pouco, mas não é vazio: um módulo SPIR-V
+validado prova que o código é *bem-formado* para a GPU, e a contagem de
+instruções de ponto flutuante no desmontado prova propriedades do kernel que
+nem a execução mostraria tão claramente.
+
+O método é o mesmo nos catorze repositórios: **a afirmação
+vem sempre com o comando que a verifica**. Quando uma ferramenta falta, a
+suíte diz `pulado` em vez de passar em silêncio — e a variável de
+ambiente **`P06_EXIGE=1`** transforma pulo em falha, que é o modo que a
+integração contínua usa. *Verde porque a ferramenta faltou* não é verde.
+
+<!-- FIM APRESENTACAO -->
+
 Um único cálculo, escrito em APIs de GPU diferentes, com **três níveis de
 verificação que não se misturam**: o que executa, o que compila, e o que esta
 máquina não faz.
