@@ -4,10 +4,32 @@
 
 ## Sobre este repositório — **P06 de 14**
 
-Este é o **projeto P06 — `gpu-arena`**, o sexto de **catorze** repositórios de um
-portfólio cuja finalidade é demonstrar domínio do **maior número possível
-de linguagens de programação** — hoje **102 linguagens distintas**, e cada
+### O que este projeto faz
+
+**A mesma conta, feita por uma placa de vídeo.**
+
+Uma placa de vídeo não é mais rápida que o processador por ser "melhor": ela é
+diferente. Em vez de fazer uma conta muito rápido, ela faz **milhares de contas
+iguais ao mesmo tempo**. O programinha que roda nela se chama *kernel* — nada a
+ver com o kernel do Linux.
+
+Escrever esse programinha exige uma linguagem própria, e existem várias,
+incompatíveis entre si. Aqui o mesmo cálculo foi escrito em várias delas.
+
+**Esta máquina não tem placa NVIDIA nem é um Mac**, e esse é o ponto deste
+repositório: ele separa o que **executou de verdade**, o que apenas **compilou
+e foi validado**, e o que **não roda aqui** — e nunca apresenta o terceiro como
+se fosse o primeiro.
+
+### Por que ele existe
+
+Este é o **projeto P06 — `gpu-arena`**, o sexto de **catorze projetos** de um portfólio
+cuja finalidade é demonstrar domínio do **maior número possível de
+linguagens de programação** — hoje **102 linguagens distintas**, e cada
 uma **verificada por execução**, não por aparecer numa lista.
+
+São catorze projetos em **quinze repositórios**: o décimo quinto é o **índice**, que guarda o
+plano, o ambiente e a contagem do conjunto — e não é um projeto.
 
 O que isso quer dizer, concretamente: nenhuma linguagem entra na contagem
 por ter um arquivo no repositório. Ela entra quando existe uma suíte que a
