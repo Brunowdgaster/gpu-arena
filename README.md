@@ -59,7 +59,7 @@ permissão que o ambiente nega.
 
 O mesmo *kernel* de computação, executado onde dá — e este é o repositório
 que mais **declara o que não roda**. Sem GPU NVIDIA e sem máquina Apple,
-CUDA, Triton e Metal não executam, e isso está escrito, não escondido.
+CUDA, Triton e Metal não executam, e isso está escrito, não escondido — e desde 2026-12-06 com o motivo **certo** de cada um: dois são hardware, e o CUDA é uma instalação que falta.
 
 O que roda, roda de verdade: `glslangValidator` e `spirv-tools` compilam e
 **validam** GLSL e HLSL para SPIR-V **sem placa de vídeo**, e `spirv-dis`
@@ -299,15 +299,45 @@ comparação diria que são iguais escondendo que os front-ends decidem diferent
 
 ## Nível BLOQUEADO: o que esta máquina não faz
 
-| API | o que falta |
-|---|---|
-| **CUDA** | GPU NVIDIA. O `nvcc` compila sem placa, mas nada executa |
-| **Triton** | GPU NVIDIA; ele gera PTX e precisa de uma para rodar |
-| **Metal** | macOS. O compilador não existe para Linux |
+| API | o que falta | é hardware? |
+|---|---|---|
+| **CUDA** | o `nvcc`, que **não está instalado** — a GPU existe e o WSL2 a enxerga | **não** |
+| **Triton** | exige *compute capability* **sm_70**; esta GPU é **sm_61** | **sim** |
+| **Metal** | macOS; o compilador não existe para Linux | **sim** |
 
-Estão aqui para que a ausência seja **declarada**, e não descoberta por quem
-conta as pastas. **Não são "a fazer": são bloqueadas por hardware**, e nenhuma
-depende de mais trabalho.
+> ## Correção (2026-12-06): o CUDA não é bloqueio de hardware
+>
+> Esta tabela dizia *"**CUDA** — GPU NVIDIA. O `nvcc` compila sem placa, mas
+> nada executa"*, e a linha seguinte dizia que as três eram **bloqueadas por
+> hardware**, nenhuma dependendo de mais trabalho. Isso era **falso para o
+> CUDA**, e a medição é trivial:
+>
+> ```
+> $ nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv
+> NVIDIA GeForce MX150, 6.1, 2048 MiB      # dentro do WSL2
+> $ ls /dev/dxg
+> /dev/dxg                                  # a passagem de GPU está ativa
+> $ command -v nvcc
+>                                           # vazio: só isto falta
+> ```
+>
+> Esta máquina **tem** GPU NVIDIA — uma MX150 de 2 GB, *compute capability*
+> 6.1 — e o WSL2 a expõe. O que falta para o CUDA executar é o
+> `nvidia-cuda-toolkit`, que está no apt, é gratuito, e nunca foi instalado.
+>
+> O `sm_61` **é** bloqueio real para o **Triton**, que exige `sm_70`, e o
+> Metal **é** bloqueio real por exigir macOS. O erro foi **generalizar de dois
+> para três**: "nenhuma depende de mais trabalho" ficou verdadeiro para duas e
+> falso para a terceira, e a frase cobriu as três.
+>
+> É a **quarta vez** que este portfólio escreve *"bloqueado"* sem sondar — a
+> anterior foi o Swift, declarado sem *toolchain* gratuito em três lugares
+> quando ele estava no apt do Ubuntu. A regra que ficou escrita nos repos era
+> exatamente **sondar antes de escrever "bloqueado"**, e ela foi violada no
+> mesmo arquivo que a enuncia.
+
+As duas que **são** bloqueio de hardware estão aqui para que a ausência seja
+**declarada**, e não descoberta por quem conta as pastas.
 
 A suíte imprime isso em toda execução, e verifica se `nvcc` apareceu — se um
 dia aparecer, o CUDA entra com o rótulo *compilado-mas-não-executado*, **nunca**
@@ -344,14 +374,15 @@ leria cada quarto valor, com três lixos entre eles, e não haveria erro nenhum.
 | **GLSL** | compilado (SPIR-V) | ✅ feito |
 | **HLSL** | compilado (SPIR-V) | ✅ feito |
 | **WGSL** | compilado (SPIR-V), via `naga` | ✅ feito |
-| **CUDA** | compilado-não-executado, via `nvcc` | bloqueado por hardware |
-| **Triton** | nenhum sem GPU | bloqueado por hardware |
+| **CUDA** | nenhum: o `nvcc` não está instalado | **não é hardware** — ver a correção acima |
+| **Triton** | nenhum: exige `sm_70`, esta GPU é `sm_61` | bloqueado por hardware |
 | **Metal** | nenhum sem macOS | bloqueado por hardware |
 
-O que resta é **só** o que depende de hardware: CUDA e Triton exigem GPU
-NVIDIA, Metal exige macOS. Nenhum é "a fazer" — são bloqueados, e estão
-listados para que a ausência seja declarada e não descoberta por quem conta
-as pastas.
+**Duas** das três dependem de hardware — Triton exige `sm_70` e esta GPU é
+`sm_61`; Metal exige macOS. A terceira, **CUDA, depende de uma instalação**
+que nunca foi feita: a GPU está aqui e o WSL2 a enxerga. Ela está listada como
+*compilado-não-executado* porque é o que ela é hoje, não porque seja
+impossível.
 
 ### A dívida que o WGSL quitou
 
